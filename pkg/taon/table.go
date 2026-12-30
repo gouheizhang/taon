@@ -54,7 +54,9 @@ func (t *Table) Render(r io.Reader, w io.Writer) error {
 			return err
 		}
 
-		t.buildObject(obj)
+		if err := t.buildObject(obj); err != nil {
+			return err
+		}
 	case '[':
 		// It's an array
 		list := make([]any, 0)
@@ -78,7 +80,9 @@ func (t *Table) Render(r io.Reader, w io.Writer) error {
 			return err
 		}
 
-		t.buildArray(list)
+		if err := t.buildArray(list); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unexpected token, expected '{' or '[', but got %q", k)
 	}
@@ -173,30 +177,27 @@ func parseInternal(d *jsontext.Decoder, out map[string]string, prefix string) er
 
 // renderObject generates ascii table for object data
 func (t *Table) buildObject(records map[string]string) error {
-	keys := t.columns
-	if len(keys) == 0 {
+	keys := make([]string, 0, len(records))
+	if len(t.columns) == 0 {
 		for key := range records {
 			keys = append(keys, key)
 		}
-		// otherwise we can't guarantee stable rows order
 		sort.Strings(keys)
-	}
-
-	lookup := make(map[string]bool)
-	if len(t.columns) > 0 {
-		for _, k := range t.columns {
-			lookup[k] = true
+	} else {
+		available := make(map[string]bool, len(records))
+		for key := range records {
+			available[key] = true
+		}
+		var err error
+		keys, err = t.columns.expand(available)
+		if err != nil {
+			return err
 		}
 	}
 
 	columns := []int{len(titleKeys), len(titleVals)}
 	rows := make([][]string, 0)
 	for _, key := range keys {
-		if len(lookup) > 0 {
-			if _, ok := lookup[key]; !ok {
-				continue
-			}
-		}
 		value := records[key]
 
 		columns[0] = max(columns[0], len(key))
@@ -226,7 +227,21 @@ func (t *Table) buildArray(records []any) error {
 	// init headers
 	headers := make([]string, 0)
 	if len(t.columns) > 0 {
-		headers = t.columns
+		available := make(map[string]bool)
+		for _, val := range records {
+			record, ok := val.(map[string]string)
+			if !ok {
+				return errors.New("unsupported JSON data structure")
+			}
+			for key := range record {
+				available[key] = true
+			}
+		}
+		var err error
+		headers, err = t.columns.expand(available)
+		if err != nil {
+			return err
+		}
 	} else {
 		first, ok := records[0].(map[string]string)
 		if !ok {

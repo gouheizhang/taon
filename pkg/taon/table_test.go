@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -247,5 +248,39 @@ func TestErrorMiscJSONArray(t *testing.T) {
 	err = table.Render(r, io.Discard)
 	if err == nil {
 		t.Error("Expecting error, got nil")
+	}
+}
+
+func TestRenderNestedColumns(t *testing.T) {
+	t.Setenv("COLUMNS", "158")
+	tests := []struct {
+		name, input string
+		selectors   Columns
+		headers     []string
+		rows        [][]string
+	}{
+		{"array union", `[{"key":1,"doc":{"z":3}},{"doc":{"a":2}}]`, Columns{"key", "doc.*", "doc.z"}, []string{"key", "doc.a", "doc.z"}, [][]string{{"1", "", "3"}, {"", "2", ""}}},
+		{"object suffix", `{"meta":{"_id":"m"},"doc":{"_id":"d"},"x":1}`, Columns{"_id"}, []string{"keys", "values"}, [][]string{{"doc._id", "d"}, {"meta._id", "m"}}},
+		{"literal before shorthand", `[{"_id":"top","doc":{"_id":"nested"}}]`, Columns{"_id", "*._id"}, []string{"_id", "doc._id"}, [][]string{{"top", "nested"}}},
+		{"literal wildcard", `[{"doc.*":"literal","doc":{"x":1}}]`, Columns{"doc.*"}, []string{"doc.*"}, [][]string{{"literal"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			table := NewTable()
+			table.SetColumns(tc.selectors)
+			if err := table.Render(strings.NewReader(tc.input), io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(table.headers, tc.headers) || !reflect.DeepEqual(table.rows, tc.rows) {
+				t.Errorf("headers %v rows %v; want headers %v rows %v", table.headers, table.rows, tc.headers, tc.rows)
+			}
+		})
+	}
+	for _, data := range []string{`{"x":1}`, `[{"x":1}]`} {
+		table := NewTable()
+		table.SetColumns(Columns{"doc.*"})
+		if err := table.Render(strings.NewReader(data), io.Discard); err == nil || !strings.Contains(err.Error(), "doc.*") {
+			t.Errorf("Render(%s) error = %v; want unmatched selector doc.*", data, err)
+		}
 	}
 }
