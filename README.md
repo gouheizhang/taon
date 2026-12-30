@@ -92,6 +92,12 @@ $ jq '.[0]' pkg/taon/testdata/example.json | taon
 
 ### Filtering
 
+Nested fields use dotted paths. Quote wildcard selectors to keep your shell from
+expanding them: `taon -c 'key,doc.*' data.json` prints `key` first, then the
+fields below `doc` alphabetically. Use `*._id` for all nested fields ending
+in `._id`. A bare `_id` selects the top-level key if it exists; otherwise it
+selects the matching nested paths. The full paths stay visible in the output.
+
 Filter columns to a given list in the specified order:
 
 ```bash
